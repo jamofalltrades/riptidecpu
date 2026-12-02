@@ -83,13 +83,13 @@
   .ghlink:hover { border-color: var(--accent); color: var(--accent); }
   .ghlink svg { width: 18px; height: 18px; fill: currentColor; }
 
-  /* A tiny sprite in the bottom-right corner that bobs as if walking */
-  .walker { position: fixed; right: 14px; bottom: 10px; width: 34px; height: auto; z-index: 20;
+  /* A small sprite in the bottom-right corner that bobs as if walking */
+  .walker { position: fixed; right: 16px; bottom: 12px; width: 85px; height: auto; z-index: 20;
             image-rendering: pixelated; pointer-events: none; transform-origin: 50% 100%;
             animation: walk .6s ease-in-out infinite; }
   @keyframes walk {
     0%, 100% { transform: translateY(0) rotate(-4deg); }
-    50%      { transform: translateY(-4px) rotate(4deg); }
+    50%      { transform: translateY(-8px) rotate(4deg); }
   }
   @media (prefers-reduced-motion: reduce) { .walker { animation: none; } }
 
@@ -104,7 +104,7 @@
     main { padding: 24px 16px 48px; }
     h1 { font-size: 1.6rem; }
     .pagehead { flex-direction: column-reverse; align-items: flex-start; gap: 12px; }
-    .walker { width: 28px; right: 10px; bottom: 8px; }
+    .walker { width: 70px; right: 10px; bottom: 8px; }
   }
 </style>
 </head>
