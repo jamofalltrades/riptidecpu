@@ -3,36 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Riptide: Pipelined RV32U Core</title>
-<meta name="description" content="Specification for the Riptide pipelined RV32U core: the five-stage pipeline, the interface between the five labs, the encodings, who owns each hazard, and the design decisions.">
+<title>Riptide (Pipelined RV32u Core)</title>
+<meta name="description" content="Specification for the Riptide pipelined RV32u core: the five-stage pipeline, the interface between the five labs, the encodings, who owns each hazard, and the design decisions.">
 <style>
   :root {
-    --bg: #ffffff; --fg: #1b1f24; --muted: #5b6573; --line: #d8dee6;
-    --card: #f5f7fa; --accent: #1f6feb; --accent-bg: #e8f0fe; --code-bg: #eef1f5;
-    --ok: #1a7f37; --warn: #9a6700; --warn-bg: #fff8e1;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0f1318; --fg: #e6e9ee; --muted: #9aa5b4; --line: #2a323d;
-      --card: #171c23; --accent: #6aa5ff; --accent-bg: #172337; --code-bg: #1d242d;
-      --ok: #56d364; --warn: #e3b341; --warn-bg: #2a2410;
-    }
+    color-scheme: dark;
+    --bg: #0a1428; --side: #07101f; --fg: #e6edf7; --muted: #9db0c9; --line: #1f3355;
+    --card: #101d36; --accent: #6cb0ff; --accent-bg: #14294b; --code-bg: #152543;
+    --warn: #e3b341; --warn-bg: #2b2511;
   }
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+  html { scroll-behavior: smooth; scroll-padding-top: 24px; }
   body { margin: 0; background: var(--bg); color: var(--fg);
          font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  header { padding: 40px 16px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
-  .wrap { max-width: 980px; margin: 0 auto; padding: 0 16px; }
-  header .wrap { padding: 0; }
-  h1 { margin: 0 0 8px; font-size: 1.9rem; line-height: 1.25; }
-  header p { margin: 0; color: var(--muted); max-width: 70ch; }
-  nav { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
-  nav .wrap { display: flex; gap: 4px; overflow-x: auto; padding-top: 8px; padding-bottom: 8px; }
-  nav a { color: var(--muted); text-decoration: none; padding: 4px 10px; border-radius: 6px;
-          white-space: nowrap; font-size: .9rem; }
-  nav a:hover { color: var(--fg); background: var(--card); }
-  main { padding-bottom: 64px; }
+
+  /* Layout: sidebar on the left, content on the right */
+  .layout { display: grid; grid-template-columns: 270px minmax(0, 1fr); min-height: 100vh; }
+  .sidebar { position: sticky; top: 0; height: 100vh; overflow-y: auto;
+             background: var(--side); border-right: 1px solid var(--line); padding: 24px 16px; }
+  .brand { display: block; font-weight: 700; font-size: 1.25rem; color: var(--fg); text-decoration: none; }
+  .brandsub { color: var(--muted); font-size: .85rem; margin: 2px 0 20px; }
+  .sidebar ul { list-style: none; margin: 0; padding: 0; }
+  .navlink { display: block; padding: 6px 10px; border-radius: 6px; color: var(--muted);
+             text-decoration: none; font-size: .93rem; line-height: 1.35; }
+  .navlink:hover { color: var(--fg); background: var(--card); }
+  .navlink.active { color: var(--accent); background: var(--accent-bg); font-weight: 600; }
+  main { padding: 40px 40px 64px; max-width: 1000px; }
+
+  h1 { margin: 0 0 8px; font-size: 2rem; line-height: 1.25; }
+  .lead { color: var(--muted); max-width: 70ch; margin: 0 0 8px; }
   section { margin-top: 44px; }
   h2 { font-size: 1.45rem; margin: 0 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
   h3 { font-size: 1.1rem; margin: 24px 0 8px; }
@@ -69,42 +68,58 @@
   .timing .s { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
   .timing .b { color: var(--warn); font-weight: 600; }
   .timing .x { color: var(--muted); text-decoration: line-through; }
-  footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--muted); font-size: .9rem; }
+  footer { border-top: 1px solid var(--line); margin-top: 48px; padding-top: 20px; color: var(--muted); font-size: .9rem; }
+
+  /* Narrow screens: the sidebar becomes a scrolling bar along the top */
+  @media (max-width: 860px) {
+    html { scroll-padding-top: 64px; }
+    .layout { display: block; }
+    .sidebar { position: sticky; top: 0; z-index: 10; height: auto; padding: 8px 12px;
+               border-right: 0; border-bottom: 1px solid var(--line); }
+    .brand { display: none; }
+    .brandsub { display: none; }
+    .sidebar ul { display: flex; gap: 4px; overflow-x: auto; }
+    .navlink { white-space: nowrap; }
+    main { padding: 24px 16px 48px; }
+    h1 { font-size: 1.6rem; }
+  }
 </style>
 </head>
 <body>
 
-<header>
-  <div class="wrap">
-    <h1>Riptide: the pipelined RV32U core</h1>
-    <p>Five labs build one pipelined RV32u core: 14 instructions, five stages, separate instruction and data ports. This page is the part every lab shares: the pipeline, who owns what, the interface between labs, the encodings, where each hazard is handled, and the design decisions behind it. Each lab's own spec lists its numbered requirements.</p>
-  </div>
-</header>
+<div class="layout">
 
-<nav>
-  <div class="wrap">
-    <a href="#overview">Overview</a>
-    <a href="#pipeline">Pipeline</a>
-    <a href="#interface">Interface</a>
-    <a href="#encodings">Encodings</a>
-    <a href="#hazards">Hazards</a>
-    <a href="#timing">Timing</a>
-    <a href="#memory">Memory</a>
-    <a href="#retire">Retire port</a>
-    <a href="#changes">What changed</a>
-    <a href="#decisions">Design decisions</a>
-    <a href="#rules">Rules</a>
-  </div>
-</nav>
+<aside class="sidebar">
+  <a class="brand" href="#top">Riptide</a>
+  <div class="brandsub">Pipelined RV32u Core</div>
+  <nav aria-label="Chapters">
+    <ul>
+      <li><a class="navlink" href="#overview">Overview</a></li>
+      <li><a class="navlink" href="#pipeline">The Pipeline</a></li>
+      <li><a class="navlink" href="#interface">The Interface Between Labs</a></li>
+      <li><a class="navlink" href="#encodings">Encodings (rv32u_pkg)</a></li>
+      <li><a class="navlink" href="#hazards">Who Owns Each Hazard</a></li>
+      <li><a class="navlink" href="#timing">Timing Examples</a></li>
+      <li><a class="navlink" href="#memory">Memory</a></li>
+      <li><a class="navlink" href="#retire">The Retire Port</a></li>
+      <li><a class="navlink" href="#changes">What Changed from the Multicycle Version</a></li>
+      <li><a class="navlink" href="#decisions">Design Decisions</a></li>
+      <li><a class="navlink" href="#rules">Rules Every Lab Follows</a></li>
+    </ul>
+  </nav>
+</aside>
 
-<main class="wrap">
+<main id="top">
+
+<h1>Riptide (Pipelined RV32u Core)</h1>
+<p class="lead">Five labs build one pipelined RV32u core: 14 instructions, five stages, and separate instruction and data ports. This page covers what every lab shares: the pipeline, who owns what, the interface between labs, the encodings, where each hazard is handled, and the design decisions behind it. Each lab's own spec lists its numbered requirements.</p>
 
 <section id="overview">
   <h2>Overview</h2>
-  <p>RV32U is a small RV32 core: <code>ADD</code> <code>SUB</code> <code>AND</code> <code>OR</code> <code>SLT</code> <code>ADDI</code> <code>LW</code> <code>SW</code> <code>BEQ</code> <code>BLT</code> <code>JAL</code> <code>JALR</code> <code>LUI</code> <code>AUIPC</code>. Anything else is an illegal instruction and traps. Each team member builds one lab, and the labs connect through the fixed ports listed below.</p>
+  <p>RV32u is a small RV32 core: <code>ADD</code> <code>SUB</code> <code>AND</code> <code>OR</code> <code>SLT</code> <code>ADDI</code> <code>LW</code> <code>SW</code> <code>BEQ</code> <code>BLT</code> <code>JAL</code> <code>JALR</code> <code>LUI</code> <code>AUIPC</code>. Anything else is an illegal instruction and traps. Each team member builds one lab, and the labs connect through the fixed ports listed below.</p>
 
   <div class="tablewrap"><table>
-    <tr><th>Lab</th><th>Module</th><th>What it holds</th></tr>
+    <tr><th>Lab</th><th>Module</th><th>What It Holds</th></tr>
     <tr><td>1: Control Unit</td><td><code>rv32u_ctrl</code></td><td>The control word of each stage, and all hazard, forwarding, squash and trap logic</td></tr>
     <tr><td>2: Fetch and Retire</td><td><code>rv32u_fetch</code></td><td>The PC, IF/ID, the address and instruction of each older instruction, and the retire port</td></tr>
     <tr><td>3: Register File and Operands</td><td><code>rv32u_regs</code></td><td>The 31 x 32 register file (write-through), the ID/EX operands, the immediate and the <code>rd</code> pipeline</td></tr>
@@ -119,7 +134,7 @@
 </section>
 
 <section id="pipeline">
-  <h2>The pipeline</h2>
+  <h2>The Pipeline</h2>
 
   <svg viewBox="0 0 920 250" role="img" aria-label="Five-stage pipeline: IF, ID, EX, MEM, WB with the pipeline registers between them, the forwarding paths, the redirect path, and the lab that owns each stage">
     <defs>
@@ -152,19 +167,19 @@
     <text class="sub" x="850" y="124" text-anchor="middle">in every stage</text>
   </svg>
 
-  <h3>What each stage does</h3>
+  <h3>What Each Stage Does</h3>
   <div class="grid">
     <div class="card"><h3>IF</h3><p>Lab 1 raises <code>imem_valid</code>; Lab 5 answers with the word at <code>pc</code>. The PC moves on <code>pc_we</code>. A misaligned PC makes no request and sends a fetch marker down the pipe.</p></div>
     <div class="card"><h3>ID</h3><p>Lab 1 decodes <code>id_insn</code> and picks <code>imm_sel</code>. Lab 3 reads the register file (write-through) and builds the immediate. An illegal instruction is trap-tagged here.</p></div>
-    <div class="card"><h3>EX</h3><p>Lab 4 forwards operands, runs the ALU and the target adder. Lab 1 decides redirects and branch outcomes here.</p></div>
-    <div class="card"><h3>MEM</h3><p>Lab 1 raises <code>dmem_valid</code>; Lab 4 supplies address and data; Lab 5 answers. A wait stalls every stage through <code>pipe_en</code>. A misaligned address is caught here.</p></div>
+    <div class="card"><h3>EX</h3><p>Lab 4 forwards operands and runs the ALU and the target adder. Lab 1 decides redirects and branch outcomes here.</p></div>
+    <div class="card"><h3>MEM</h3><p>Lab 1 raises <code>dmem_valid</code>; Lab 4 supplies the address and data; Lab 5 answers. A wait stalls every stage through <code>pipe_en</code>. A misaligned address is caught here.</p></div>
     <div class="card"><h3>WB</h3><p>Lab 3 writes the register; Lab 1 asserts <code>retire</code>; Lab 2's retire port reports the instruction.</p></div>
   </div>
 </section>
 
 <section id="interface">
-  <h2>The interface between labs</h2>
-  <p>Every signal that crosses a lab boundary is in this table. The port lists in each lab's <code>rtl/</code> are the contract; the encodings are in <a href="#encodings">the package</a>.</p>
+  <h2>The Interface Between Labs</h2>
+  <p>Every signal that crosses a lab boundary is in this table. The port lists in each lab's <code>rtl/</code> folder are the contract; the encodings are in <a href="#encodings">the package</a>.</p>
 
   <div class="tablewrap"><table>
     <tr><th>Signal</th><th>Width</th><th class="num">From</th><th class="num">To</th><th>Meaning</th></tr>
@@ -224,33 +239,33 @@
       <div class="tablewrap"><table><tr><td><code>WB_ALU</code></td><td>0</td><td>the ALU result</td></tr><tr><td><code>WB_MEM</code></td><td>1</td><td>the load data</td></tr><tr><td><code>WB_PC4</code></td><td>3</td><td><code>wb_pc4</code> (<code>JAL</code>, <code>JALR</code>)</td></tr></table></div><p>2 is reserved.</p></div>
   </div>
 
-  <p>The package also defines the opcodes (<code>OP_*</code>), <code>funct3</code>/<code>funct7</code> values, <code>RESET_PC</code> (<code>0x0000_0000</code>) and <code>IO_BASE</code> (<code>0x8000_0000</code>).</p>
+  <p>The package also defines the opcodes (<code>OP_*</code>), the <code>funct3</code> and <code>funct7</code> values, <code>RESET_PC</code> (<code>0x0000_0000</code>) and <code>IO_BASE</code> (<code>0x8000_0000</code>).</p>
   <div class="callout warn"><strong>Keep the copies identical.</strong> If one lab's package differs, its ports will compile and still disagree on values. Check that <code>A_ZERO</code>, <code>WB_PC4</code> and <code>FWD_*</code> are present in every copy.</div>
 </section>
 
 <section id="hazards">
-  <h2>Who owns each hazard</h2>
+  <h2>Who Owns Each Hazard</h2>
   <p>The decisions are all in Lab 1. The muxes and registers that carry them out are spread across the other labs.</p>
 
   <div class="tablewrap"><table>
-    <tr><th>Hazard</th><th>Decided in</th><th>Carried out in</th><th>How</th></tr>
-    <tr><td>Data hazard, producer in MEM or WB</td><td>Lab 1</td><td>Lab 4</td><td>Lab 1 picks <code>fwd_a</code>/<code>fwd_b</code> (<code>FWD_MEM</code> beats <code>FWD_WB</code>; <code>x0</code> never forwards). Lab 4's forwarding muxes apply them.</td></tr>
-    <tr><td>Data hazard, producer three ahead</td><td>nobody</td><td>Lab 3</td><td>No control needed: the register file writes through, so a read in the same cycle as a write sees the new value.</td></tr>
-    <tr><td>Load-use</td><td>Lab 1</td><td>Labs 1, 2</td><td>One-cycle stall: <code>pc_we</code> and <code>if_id_we</code> go low, a bubble enters EX, then the data comes through <code>FWD_WB</code>.</td></tr>
-    <tr><td>Branch, <code>JAL</code>, <code>JALR</code></td><td>Lab 1</td><td>Labs 2, 4</td><td>Resolved in EX. Lab 4 gives <code>alu_eq</code>/<code>alu_lt</code>, <code>ex_target</code> and <code>alu_y</code>; Lab 1 picks <code>pc_src</code>; Lab 2 loads the PC. The two younger instructions are squashed. Branches are predicted not taken.</td></tr>
+    <tr><th>Hazard</th><th>Decided In</th><th>Carried Out In</th><th>How</th></tr>
+    <tr><td>Data hazard, producer in MEM or WB</td><td>Lab 1</td><td>Lab 4</td><td>Lab 1 picks <code>fwd_a</code> and <code>fwd_b</code> (<code>FWD_MEM</code> beats <code>FWD_WB</code>; <code>x0</code> never forwards). Lab 4's forwarding muxes apply them.</td></tr>
+    <tr><td>Data hazard, producer three ahead</td><td>Nobody</td><td>Lab 3</td><td>No control is needed: the register file writes through, so a read in the same cycle as a write sees the new value.</td></tr>
+    <tr><td>Load-use</td><td>Lab 1</td><td>Labs 1, 2</td><td>A one-cycle stall: <code>pc_we</code> and <code>if_id_we</code> go low, a bubble enters EX, then the data comes through <code>FWD_WB</code>.</td></tr>
+    <tr><td>Branch, <code>JAL</code>, <code>JALR</code></td><td>Lab 1</td><td>Labs 2, 4</td><td>Resolved in EX. Lab 4 gives <code>alu_eq</code>, <code>alu_lt</code>, <code>ex_target</code> and <code>alu_y</code>; Lab 1 picks <code>pc_src</code>; Lab 2 loads the PC. The two younger instructions are squashed. Branches are predicted not taken.</td></tr>
     <tr><td>Data memory wait</td><td>Lab 1</td><td>Labs 2, 3, 4</td><td><code>pipe_en</code> goes low: every stage holds, the request stays stable, and WB's register write and retire wait.</td></tr>
     <tr><td>Instruction memory wait</td><td>Lab 1</td><td>Lab 5</td><td>No instruction enters ID; a bubble goes down the pipe while older instructions keep moving.</td></tr>
-    <tr><td>Traps (illegal, misaligned fetch, misaligned access)</td><td>Lab 1</td><td>Labs 1, 2</td><td>Precise: older instructions retire, the trap retires once, younger ones are squashed, fetch halts, then the core stops (<code>trap</code>).</td></tr>
+    <tr><td>Traps (illegal instruction, misaligned fetch, misaligned access)</td><td>Lab 1</td><td>Labs 1, 2</td><td>Precise: older instructions retire, the trap retires once, younger ones are squashed, fetch halts, and then the core stops (<code>trap</code>).</td></tr>
     <tr><td>One RAM, two ports</td><td>Lab 5</td><td>Lab 5</td><td>The data port wins when both want the RAM.</td></tr>
     <tr><td>Fetch address changes during its wait</td><td>Lab 5</td><td>Lab 5</td><td>A stale fetch is never returned: <code>imem_ready</code> only goes high if the address is unchanged since the access started.</td></tr>
   </table></div>
 </section>
 
 <section id="timing">
-  <h2>Timing examples</h2>
-  <p>With <code>imem_ready</code> and <code>dmem_ready</code> always high. <code>F</code> = IF, <code>D</code> = ID, <code>E</code> = EX, <code>M</code> = MEM, <code>W</code> = WB.</p>
+  <h2>Timing Examples</h2>
+  <p>These assume <code>imem_ready</code> and <code>dmem_ready</code> are always high. <code>F</code> is IF, <code>D</code> is ID, <code>E</code> is EX, <code>M</code> is MEM and <code>W</code> is WB.</p>
 
-  <h3>Straight-line code: one instruction per cycle</h3>
+  <h3>Straight-Line Code: One Instruction per Cycle</h3>
   <div class="tablewrap timing"><table>
     <tr><th>Cycle</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th></tr>
     <tr><td>instruction 0</td><td class="s">F</td><td class="s">D</td><td class="s">E</td><td class="s">M</td><td class="s">W</td><td></td><td></td><td></td></tr>
@@ -260,16 +275,16 @@
   </table></div>
   <p>Instruction <em>k</em> retires in cycle <em>k</em> + 4.</p>
 
-  <h3>Load-use: one stall cycle</h3>
+  <h3>Load-Use: One Stall Cycle</h3>
   <div class="tablewrap timing"><table>
     <tr><th>Cycle</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th></tr>
     <tr><td><code>lw x1, 0(x2)</code></td><td class="s">F</td><td class="s">D</td><td class="s">E</td><td class="s">M</td><td class="s">W</td><td></td><td></td><td></td></tr>
     <tr><td><code>add x3, x1, x4</code></td><td></td><td class="s">F</td><td class="s">D</td><td class="b">D (stall)</td><td class="s">E</td><td class="s">M</td><td class="s">W</td><td></td></tr>
     <tr><td>next instruction</td><td></td><td></td><td class="s">F</td><td class="b">F (held)</td><td class="s">D</td><td class="s">E</td><td class="s">M</td><td class="s">W</td></tr>
   </table></div>
-  <p>The load retires in cycle 4, the dependent <code>add</code> in cycle 6, one cycle later than without the dependence. In cycle 4 the <code>add</code> is in EX and takes its operand through <code>FWD_WB</code>.</p>
+  <p>The load retires in cycle 4 and the dependent <code>add</code> in cycle 6, which is one cycle later than without the dependence. In cycle 4 the <code>add</code> is in EX and takes its operand through <code>FWD_WB</code>.</p>
 
-  <h3>Taken branch (or <code>JAL</code>, <code>JALR</code>): two bubbles</h3>
+  <h3>Taken Branch (or <code>JAL</code> or <code>JALR</code>): Two Bubbles</h3>
   <div class="tablewrap timing"><table>
     <tr><th>Cycle</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th></tr>
     <tr><td>branch (taken)</td><td class="s">F</td><td class="s">D</td><td class="s">E</td><td class="s">M</td><td class="s">W</td><td></td><td></td><td></td></tr>
@@ -289,39 +304,39 @@
   <p>Lab 5 serves two ports from one single-port RAM.</p>
 
   <div class="grid">
-    <div class="card"><h3>Instruction port</h3><p>Read-only. Its request is <em>not</em> held stable: the address may change or the request may drop in any cycle (a redirect, a trap). <code>imem_ready</code> means <code>imem_rdata</code> is the word at the address presented in that same cycle.</p></div>
-    <div class="card"><h3>Data port</h3><p>An ordinary valid/ready port. The request stays stable while <code>dmem_ready</code> is low, because the whole pipeline holds. <code>dmem_wstrb</code> is <code>0000</code> (read) or <code>1111</code> (write), nothing else.</p></div>
+    <div class="card"><h3>Instruction Port</h3><p>Read-only. Its request is <em>not</em> held stable: the address may change or the request may drop in any cycle (a redirect or a trap). <code>imem_ready</code> means <code>imem_rdata</code> is the word at the address presented in that same cycle.</p></div>
+    <div class="card"><h3>Data Port</h3><p>An ordinary valid/ready port. The request stays stable while <code>dmem_ready</code> is low, because the whole pipeline holds. <code>dmem_wstrb</code> is <code>0000</code> (read) or <code>1111</code> (write), and nothing else.</p></div>
   </div>
 
   <div class="tablewrap"><table>
-    <tr><th>Addresses</th><th>Region</th><th>Behaviour</th></tr>
+    <tr><th>Addresses</th><th>Region</th><th>Behavior</th></tr>
     <tr><td><code>0x0000_0000</code> to <code>RAM_BYTES - 1</code></td><td>RAM</td><td>One wait state per access</td></tr>
-    <tr><td><code>RAM_BYTES</code> to <code>0x7FFF_FFFF</code></td><td>Unmapped</td><td>Same timing; reads return 0, writes do nothing</td></tr>
+    <tr><td><code>RAM_BYTES</code> to <code>0x7FFF_FFFF</code></td><td>Unmapped</td><td>Same timing; reads return 0 and writes do nothing</td></tr>
     <tr><td><code>0x8000_0000</code> to <code>0xFFFF_FFFF</code></td><td>I/O (data port only)</td><td>Forwarded to the I/O block, which sets the wait states</td></tr>
   </table></div>
 
   <ul>
     <li><strong>Arbitration:</strong> the data port wins when both ports want the RAM.</li>
     <li><strong>Fetch outside the RAM</strong> (unmapped or I/O) returns 0, which decodes as an illegal instruction.</li>
-    <li><strong>Loader:</strong> writes one RAM word per cycle while the core is held in reset, and wins over any request.</li>
+    <li><strong>Loader:</strong> it writes one RAM word per cycle while the core is held in reset, and it wins over any request.</li>
   </ul>
 </section>
 
 <section id="retire">
-  <h2>The retire port</h2>
+  <h2>The Retire Port</h2>
   <p>Lab 2 reports every completed instruction, in program order, on an RVFI-style port (<code>rvfi_*</code>) for the testbench. It is a view of the instruction in WB: Lab 1 asserts <code>retire</code> in exactly one cycle per instruction, including a trapping one, and Lab 2 describes that instruction from its own registers and the <code>wb_*</code> data from Lab 4.</p>
   <div class="tablewrap"><table>
-    <tr><th>Signal</th><th>Value when <code>retire</code> is high</th></tr>
+    <tr><th>Signal</th><th>Value When <code>retire</code> Is High</th></tr>
     <tr><td><code>rvfi_valid</code>, <code>rvfi_trap</code></td><td><code>retire</code>, <code>retire_trap</code></td></tr>
-    <tr><td><code>rvfi_pc</code>, <code>rvfi_insn</code></td><td>the instruction's address and word (a misaligned fetch reports the misaligned PC and instruction 0)</td></tr>
+    <tr><td><code>rvfi_pc</code>, <code>rvfi_insn</code></td><td>the instruction's address and word (a misaligned fetch reports the misaligned PC and an instruction of 0)</td></tr>
     <tr><td><code>rvfi_pc_next</code></td><td>the address of the next instruction in program order (equal to <code>rvfi_pc</code> for a trap)</td></tr>
-    <tr><td><code>rvfi_rd_addr</code>, <code>rvfi_rd_wdata</code></td><td>the register written and its value (0 for no write, or a write to <code>x0</code>)</td></tr>
-    <tr><td><code>rvfi_mem_*</code></td><td>address, strobes, write data and read data of a <code>LW</code> or <code>SW</code> that does not trap, else 0</td></tr>
+    <tr><td><code>rvfi_rd_addr</code>, <code>rvfi_rd_wdata</code></td><td>the register written and its value (0 for no write, or for a write to <code>x0</code>)</td></tr>
+    <tr><td><code>rvfi_mem_*</code></td><td>the address, strobes, write data and read data of a <code>LW</code> or <code>SW</code> that does not trap, otherwise 0</td></tr>
   </table></div>
 </section>
 
 <section id="changes">
-  <h2>What changed from the multicycle version</h2>
+  <h2>What Changed from the Multicycle Version</h2>
   <p>The instruction set, the <code>imm_sel</code> and <code>alu_op</code> encodings, the retire port, the loader, the I/O forwarding and the wait-state idea all carry over. The interface does not stay the same: a pipeline needs more signals, and several multicycle ones have gone.</p>
 
   <div class="tablewrap"><table>
@@ -332,67 +347,86 @@
     <tr><td>Memory</td><td>One unified bus (<code>mem_*</code>)</td><td>Separate <code>imem_*</code> and <code>dmem_*</code> ports, arbitrated onto one RAM</td></tr>
     <tr><td>Enables</td><td><code>pc_we</code>, <code>oldpc_we</code>, <code>ir_we</code>, <code>ab_we</code>, <code>aluout_we</code>, <code>mdr_we</code></td><td><code>pc_we</code>, <code>if_id_we</code> and one shared <code>pipe_en</code></td></tr>
     <tr><td>Renamed</td><td><code>ir</code>, <code>mem_write</code>, <code>mem_addr</code>, <code>mem_wdata</code>, <code>mem_wstrb</code>, <code>mem_ready</code>, <code>mem_rdata</code></td><td><code>id_insn</code>, <code>dmem_write</code>, <code>dmem_addr</code>, <code>dmem_wdata</code>, <code>dmem_wstrb</code>, <code>dmem_ready</code>, <code>dmem_rdata</code> (plus the new <code>imem_*</code> port)</td></tr>
-    <tr><td>New signals</td><td></td><td><code>pipe_en</code>, <code>if_id_we</code>, <code>fwd_a</code>/<code>fwd_b</code>, <code>ex_target</code>, <code>ex_pc</code>, <code>wb_pc4</code>, <code>wb_aluout</code>/<code>wb_b</code>/<code>wb_mdr</code></td></tr>
+    <tr><td>New signals</td><td></td><td><code>pipe_en</code>, <code>if_id_we</code>, <code>fwd_a</code> and <code>fwd_b</code>, <code>ex_target</code>, <code>ex_pc</code>, <code>wb_pc4</code>, <code>wb_aluout</code>, <code>wb_b</code> and <code>wb_mdr</code></td></tr>
     <tr><td>Removed signals</td><td><code>mem_valid</code>, <code>addr_aluout</code>, <code>ab_we</code>, <code>aluout_we</code>, <code>aluout_pc</code>, <code>mdr_we</code>, <code>ir_we</code>, <code>oldpc_we</code>, <code>oldpc</code>, <code>aluout</code>, <code>mdr</code></td><td></td></tr>
     <tr><td>Changed values</td><td><code>A_OLDPC</code>, <code>B_FOUR</code>, <code>PC_ALU</code>, <code>PC_ALUOUT</code>, <code>WB_ALUOUT</code>, <code>WB_MDR</code>, <code>WB_IMM</code></td><td><code>A_ZERO</code>, <code>PC_PLUS4</code>, <code>PC_TARGET</code>, <code>WB_ALU</code>, <code>WB_MEM</code>, <code>WB_PC4</code>; <code>LUI</code> now goes through the ALU as <code>0 + imm</code></td></tr>
     <tr><td>Register file</td><td>No bypass</td><td>Write-through</td></tr>
     <tr><td>Throughput</td><td>Several cycles per instruction</td><td>One per cycle when nothing stalls</td></tr>
-    <tr><td>Traps</td><td>Retire in the FSM</td><td>Detected in ID, IF or MEM, carried to WB, retired precisely</td></tr>
+    <tr><td>Traps</td><td>Retire in the FSM</td><td>Detected in ID, IF or MEM, carried to WB, and retired precisely</td></tr>
   </table></div>
 </section>
 
 <section id="decisions">
-  <h2>Design decisions</h2>
-  <p>These are the choices made in converting the multicycle labs to a pipeline, with the reason for each and what it costs. They are decisions the team can overturn; if one changes, the interface table above changes with it.</p>
+  <h2>Design Decisions</h2>
+  <p>These are the choices made in converting the multicycle labs to a pipeline, with the reason for each and what it costs. The team can overturn any of them; if one changes, the interface table above changes with it.</p>
 
   <div class="tablewrap"><table>
     <tr><th>Decision</th><th>Why</th><th>Trade-off</th></tr>
     <tr><td><strong>Classic five stages</strong> (IF, ID, EX, MEM, WB), with branches resolved in EX</td><td>It matches the Harris &amp; Harris pipeline, so students can follow a textbook, and the hazard rules stay small.</td><td>A taken branch or jump costs 2 bubbles.</td></tr>
-    <tr><td><strong>Branches predicted not taken</strong>, no branch predictor</td><td>No prediction state to design, test or explain. Squashing the two younger instructions is the same mechanism traps already need.</td><td>Loops pay the 2-bubble penalty on every taken branch.</td></tr>
-    <tr><td><strong>Lab 1 holds control words only</strong>; Labs 2 to 5 hold the data</td><td>It keeps the multicycle split: Lab 1 decides, the others hold registers. Each lab can be built and tested alone.</td><td>Lab 1 keeps a copy of <code>rs1</code>, <code>rs2</code> and <code>rd</code> for forwarding, and Lab 3 carries its own <code>rd</code> pipeline.</td></tr>
+    <tr><td><strong>Branches predicted not taken</strong>, with no branch predictor</td><td>There is no prediction state to design, test or explain. Squashing the two younger instructions is the same mechanism that traps already need.</td><td>Loops pay the 2-bubble penalty on every taken branch.</td></tr>
+    <tr><td><strong>Lab 1 holds control words only</strong>; Labs 2 to 5 hold the data</td><td>It keeps the multicycle split: Lab 1 decides and the others hold registers. Each lab can be built and tested alone.</td><td>Lab 1 keeps a copy of <code>rs1</code>, <code>rs2</code> and <code>rd</code> for forwarding, and Lab 3 carries its own <code>rd</code> pipeline.</td></tr>
     <tr><td><strong>Forwarding from EX/MEM and MEM/WB into EX</strong>, with a one-cycle load-use stall</td><td>It removes every other data stall. A load's data first exists after MEM, so one stall is the minimum.</td><td>Lab 4 needs a mux on each ALU input, and a forwarded store value has to reach the store data too.</td></tr>
-    <tr><td><strong>Write-through register file</strong></td><td>It covers the producer-three-ahead case with no control logic, and no forwarding into ID.</td><td>A bypass in front of each read port in Lab 3, and a longer path from <code>rf_wdata</code> to the operand registers.</td></tr>
+    <tr><td><strong>Write-through register file</strong></td><td>It covers the producer-three-ahead case with no control logic, and no forwarding into ID.</td><td>It needs a bypass in front of each read port in Lab 3, and a longer path from <code>rf_wdata</code> to the operand registers.</td></tr>
     <tr><td><strong>One shared <code>pipe_en</code></strong> holds ID/EX, EX/MEM and MEM/WB; <code>if_id_we</code> and <code>pc_we</code> handle the front</td><td>A data-memory wait must freeze every older stage and keep the request stable. One enable is easy to check and to test.</td><td><code>pipe_en</code> depends on <code>dmem_ready</code> in the same cycle, so it is a long path, and for I/O <code>dmem_ready</code> is itself combinational from <code>io_ready</code>.</td></tr>
     <tr><td><strong>Instruction waits insert a bubble</strong> instead of stalling the pipeline</td><td>Older instructions can keep moving while a fetch waits, so a slow fetch never delays work already in flight.</td><td>Lab 1 has to drop an instruction from ID when no fetch completes.</td></tr>
     <tr><td><strong>Valid bits, not cleared registers</strong>, mark bubbles</td><td>A squash only clears a valid bit, and the data registers in Labs 2 to 5 need no reset logic.</td><td>Registers hold stale values after reset, so a test must write a register before reading it.</td></tr>
-    <tr><td><strong>Precise traps</strong>, carried to WB, then a sticky stop</td><td>Older instructions retire in order, the trapping one retires once, and nothing younger changes state. The retire port stays a clean in-order log.</td><td>Each stage carries a trap bit, and fetch halts as soon as any stage holds a trap, so a trap in IF, ID or MEM costs bubbles.</td></tr>
-    <tr><td><strong>Misaligned fetch becomes a marker</strong> that travels down the pipe</td><td>No instruction exists to carry the fault, so a marker with the faulting PC retires at WB with <code>fetch_trap</code>.</td><td>The retire port reports the misaligned PC and an instruction of 0.</td></tr>
-    <tr><td><strong>Target adder lives in Lab 4</strong> (<code>ex_target = ex_pc + imm</code>)</td><td>Lab 4 already has the immediate and the EX PC. A branch needs the ALU for its compare in the same cycle, so its target cannot come from the ALU.</td><td>One more 32-bit adder. Lab 2 takes <code>ex_target</code> as an input and never computes a target itself.</td></tr>
-    <tr><td><strong><code>OldPC</code> and <code>IR</code> are gone</strong>; Lab 2 carries each instruction's address, word and next address down the pipe</td><td>The retire port still needs them for the instruction in WB. The next address is the redirect target if the instruction redirects, otherwise its address + 4.</td><td>Lab 2 holds three sets of address and word registers.</td></tr>
-    <tr><td><strong><code>LUI</code> goes through the ALU</strong> (<code>A_ZERO + imm</code>), and <code>JAL</code>/<code>JALR</code> write <code>wb_pc4</code></td><td>It removes the multicycle <code>WB_IMM</code> path and the <code>aluout_pc</code> trick.</td><td>Lab 2 has to supply <code>wb_pc4</code> to Lab 3.</td></tr>
-    <tr><td><strong><code>FWD_MEM</code> forwards only the ALU result</strong></td><td>It is safe: a load always has a stall between it and a dependent instruction, and a <code>JAL</code>/<code>JALR</code> squashes the two instructions behind it, so none is ever next to its consumer.</td><td>The safety argument depends on both of those rules staying as they are.</td></tr>
-    <tr><td><strong>Split instruction and data ports onto one RAM</strong>; the data port wins</td><td>A pipeline fetches and loads in the same cycle. One RAM keeps the area small.</td><td>A data access can delay a fetch, but it cannot starve it, because only the few instructions in flight can issue data requests.</td></tr>
+    <tr><td><strong>Precise traps</strong>, carried to WB, followed by a sticky stop</td><td>Older instructions retire in order, the trapping one retires once, and nothing younger changes state. The retire port stays a clean in-order log.</td><td>Each stage carries a trap bit, and fetch halts as soon as any stage holds a trap, so a trap in IF, ID or MEM costs bubbles.</td></tr>
+    <tr><td><strong>A misaligned fetch becomes a marker</strong> that travels down the pipe</td><td>No instruction exists to carry the fault, so a marker with the faulting PC retires at WB with <code>fetch_trap</code>.</td><td>The retire port reports the misaligned PC and an instruction of 0.</td></tr>
+    <tr><td><strong>The target adder lives in Lab 4</strong> (<code>ex_target = ex_pc + imm</code>)</td><td>Lab 4 already has the immediate and the EX PC. A branch needs the ALU for its compare in the same cycle, so its target cannot come from the ALU.</td><td>It costs one more 32-bit adder. Lab 2 takes <code>ex_target</code> as an input and never computes a target itself.</td></tr>
+    <tr><td><strong><code>OldPC</code> and <code>IR</code> are gone</strong>; Lab 2 carries each instruction's address, word and next address down the pipe</td><td>The retire port still needs them for the instruction in WB. The next address is the redirect target if the instruction redirects, and otherwise its address + 4.</td><td>Lab 2 holds three sets of address and word registers.</td></tr>
+    <tr><td><strong><code>LUI</code> goes through the ALU</strong> (<code>A_ZERO + imm</code>), and <code>JAL</code> and <code>JALR</code> write <code>wb_pc4</code></td><td>It removes the multicycle <code>WB_IMM</code> path and the <code>aluout_pc</code> trick.</td><td>Lab 2 has to supply <code>wb_pc4</code> to Lab 3.</td></tr>
+    <tr><td><strong><code>FWD_MEM</code> forwards only the ALU result</strong></td><td>It is safe: a load always has a stall between it and a dependent instruction, and a <code>JAL</code> or <code>JALR</code> squashes the two instructions behind it, so none is ever next to its consumer.</td><td>The safety argument depends on both of those rules staying as they are.</td></tr>
+    <tr><td><strong>Split instruction and data ports onto one RAM</strong>, with the data port winning</td><td>A pipeline fetches and loads in the same cycle. One RAM keeps the area small.</td><td>A data access can delay a fetch, but it cannot starve it, because only the few instructions in flight can issue data requests.</td></tr>
     <tr><td><strong>The instruction request is not held stable</strong>, so a stale fetch is discarded</td><td>A redirect or trap can change the address while a fetch waits, and returning the old word would put the wrong instruction in the pipeline.</td><td>Lab 5 keeps the address of the access in progress and compares it in the wait cycle.</td></tr>
-    <tr><td><strong>Reserved encodings stay reserved</strong> (<code>A_ZERO</code> is 3, <code>WB_PC4</code> is 3)</td><td>Old values of <code>A_REG</code>, <code>A_PC</code>, <code>B_REG</code>, <code>B_IMM</code>, <code>WB_ALU</code> and <code>WB_MEM</code> are unchanged, so most waveforms still read the same.</td><td>The gaps (2 for <code>alu_a</code> and <code>wb_src</code>) must be driven as 0 and never used.</td></tr>
+    <tr><td><strong>Reserved encodings stay reserved</strong> (<code>A_ZERO</code> and <code>WB_PC4</code> are both 3)</td><td>The old values of <code>A_REG</code>, <code>A_PC</code>, <code>B_REG</code>, <code>B_IMM</code>, <code>WB_ALU</code> and <code>WB_MEM</code> are unchanged, so most waveforms still read the same.</td><td>The gaps (2 for <code>alu_a</code> and <code>wb_src</code>) must be driven as 0 and never used.</td></tr>
   </table></div>
 
-  <h3>Known limitations and open items</h3>
+  <h3>Known Limitations and Open Items</h3>
   <ul>
     <li><strong>Half-speed fetch.</strong> Every RAM access has one wait state, so straight-line code runs at about one instruction every two cycles. Hiding it means starting the RAM read for the <em>next</em> PC, which touches Labs 1, 2 and 5.</li>
-    <li><strong>Long <code>pipe_en</code> path.</strong> <code>dmem_ready</code> to <code>pipe_en</code> to every enable is the likeliest timing problem. Registering <code>pipe_en</code> would shorten it but would change the stall behaviour.</li>
-    <li><strong>No branch prediction, no interrupts, no CSRs.</strong> Illegal instructions and misaligned accesses trap and stop the core.</li>
+    <li><strong>Long <code>pipe_en</code> path.</strong> The path from <code>dmem_ready</code> through <code>pipe_en</code> to every enable is the likeliest timing problem. Registering <code>pipe_en</code> would shorten it but would change the stall behavior.</li>
+    <li><strong>No branch prediction, interrupts or CSRs.</strong> Illegal instructions and misaligned accesses trap and stop the core.</li>
     <li><strong>Not yet simulated.</strong> The specs, stubs, reference solutions and testbenches are written, but none has been run in a simulator. Expect a first round of lint and simulation fixes.</li>
     <li><strong>Top level still to do.</strong> The sixth lab, which connects the five modules and runs a program through the whole core, is not written yet.</li>
   </ul>
 </section>
 
 <section id="rules">
-  <h2>Rules every lab follows</h2>
+  <h2>Rules Every Lab Follows</h2>
   <ol>
     <li>Reset is synchronous and active low (<code>rst_n</code>).</li>
-    <li>Every register outside the register file loads only when its enable from Lab 1 is high (<code>pc_we</code>, <code>if_id_we</code>, <code>pipe_en</code>, or a write enable Lab 1 defines), and holds its value otherwise.</li>
+    <li>Every register outside the register file loads only when its enable from Lab 1 is high (<code>pc_we</code>, <code>if_id_we</code>, <code>pipe_en</code>, or a write enable that Lab 1 defines), and holds its value otherwise.</li>
     <li>Each enable and its selects are valid in the same cycle, and the register captures on the rising edge that ends that cycle.</li>
-    <li>The RTL stays in the subset that Verilator, Icarus Verilog 12 and Yosys all accept: no <code>import</code>; one package, <code>rv32u_pkg</code>; <code>always_ff</code> and <code>always_comb</code> only; every <code>always_comb</code> output has a default; <code>`default_nettype none</code> at the top of every file.</li>
+    <li>The RTL stays in the subset that Verilator, Icarus Verilog 12 and Yosys all accept: no <code>import</code>; one package, <code>rv32u_pkg</code>; <code>always_ff</code> and <code>always_comb</code> only; every <code>always_comb</code> output has a default; and <code>`default_nettype none</code> at the top of every file.</li>
   </ol>
-  <p>Every requirement in a lab's spec has a stable ID (<code>RV32U-CTRL-nnn</code>, <code>RV32U-FETCH-nnn</code>, <code>RV32U-REGS-nnn</code>, <code>RV32U-EXEC-nnn</code>, <code>RV32U-MEM-nnn</code>) so you can trace it from spec to RTL to test. Each lab's tests must cover every ID.</p>
+  <p>Every requirement in a lab's spec has a stable ID (<code>RV32U-CTRL-nnn</code>, <code>RV32U-FETCH-nnn</code>, <code>RV32U-REGS-nnn</code>, <code>RV32U-EXEC-nnn</code> or <code>RV32U-MEM-nnn</code>), so you can trace it from spec to RTL to test. Each lab's tests must cover every ID.</p>
 </section>
 
-</main>
+<footer>Riptide (Pipelined RV32u Core). Based on the SHaRC 2026 RV32u multicycle labs.</footer>
 
-<footer>
-  <div class="wrap">Riptide pipelined RV32U core. Based on the SHaRC 2026 RV32U multicycle labs.</div>
-</footer>
+</main>
+</div>
+
+<script>
+  // Highlight the sidebar link for the section currently on screen.
+  (function () {
+    var links = document.querySelectorAll('.navlink');
+    var byId = {};
+    links.forEach(function (l) { byId[l.getAttribute('href').slice(1)] = l; });
+    if (!('IntersectionObserver' in window)) return;
+    var obs = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting && byId[e.target.id]) {
+          links.forEach(function (l) { l.classList.remove('active'); });
+          byId[e.target.id].classList.add('active');
+        }
+      });
+    }, { rootMargin: '0px 0px -70% 0px' });
+    document.querySelectorAll('main section').forEach(function (s) { obs.observe(s); });
+  })();
+</script>
 
 </body>
+</html>
 </html>
 
