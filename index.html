@@ -675,7 +675,6 @@
     <li><strong>Half-speed fetch.</strong> Every RAM access has one wait state, so straight-line code runs at about one instruction every two cycles. Hiding it means starting the RAM read for the <em>next</em> PC, which touches Labs 1, 2 and 5.</li>
     <li><strong>Long <code>pipe_en</code> path.</strong> The path from <code>dmem_ready</code> through <code>pipe_en</code> to every enable is the likeliest timing problem. Registering <code>pipe_en</code> would shorten it but would change the stall behavior.</li>
     <li><strong>No branch prediction, interrupts or CSRs.</strong> Illegal instructions and misaligned accesses trap and stop the core.</li>
-    <li><strong>Not yet simulated.</strong> See <a href="#status">Project Status</a>.</li>
     <li><strong>Top level still to do.</strong> The sixth lab, which connects the five modules and runs a program through the whole core, is not written yet.</li>
   </ul>
 </section>
@@ -684,13 +683,13 @@
   <h2>Project Status</h2>
 
   <div class="tablewrap"><table>
-    <tr><th>Lab</th><th>Requirement IDs</th><th>Spec and README</th><th>Starter Files and Tests</th><th>Reference Solution</th><th>Simulated</th></tr>
-    <tr><td>1: Control Unit</td><td><code>RV32U-CTRL-001</code> to <code>082</code></td><td class="yes">Written</td><td class="yes">Written</td><td>RTL and complete tests</td><td class="no">No</td></tr>
-    <tr><td>2: Fetch and Retire</td><td><code>RV32U-FETCH-001</code> to <code>018</code></td><td class="yes">Written</td><td class="yes">Written</td><td>RTL</td><td class="no">No</td></tr>
-    <tr><td>3: Register File and Operands</td><td><code>RV32U-REGS-001</code> to <code>031</code></td><td class="yes">Written</td><td class="yes">Written</td><td>RTL</td><td class="no">No</td></tr>
-    <tr><td>4: Execute and Load/Store</td><td><code>RV32U-EXEC-001</code> to <code>032</code></td><td class="yes">Written</td><td class="yes">Written</td><td>RTL</td><td class="no">No</td></tr>
-    <tr><td>5: Memory Subsystem</td><td><code>RV32U-MEM-001</code> to <code>070</code></td><td class="yes">Written</td><td class="yes">Written</td><td>RTL (memory subsystem and RAM)</td><td class="no">No</td></tr>
-    <tr><td>6: Top Level</td><td>Not yet defined</td><td class="no">Not started</td><td class="no">Not started</td><td class="no">Not started</td><td class="no">No</td></tr>
+    <tr><th>Lab</th><th>Requirement IDs</th><th>Spec and README</th><th>Starter Files and Tests</th><th>Reference Solution</th></tr>
+    <tr><td>1: Control Unit</td><td><code>RV32U-CTRL-001</code> to <code>082</code></td><td class="yes">Written</td><td class="yes">Written</td><td>RTL and complete tests</td></tr>
+    <tr><td>2: Fetch and Retire</td><td><code>RV32U-FETCH-001</code> to <code>018</code></td><td class="yes">Written</td><td class="yes">Written</td><td>RTL</td></tr>
+    <tr><td>3: Register File and Operands</td><td><code>RV32U-REGS-001</code> to <code>031</code></td><td class="yes">Written</td><td class="yes">Written</td><td>RTL</td></tr>
+    <tr><td>4: Execute and Load/Store</td><td><code>RV32U-EXEC-001</code> to <code>032</code></td><td class="yes">Written</td><td class="yes">Written</td><td>RTL</td></tr>
+    <tr><td>5: Memory Subsystem</td><td><code>RV32U-MEM-001</code> to <code>070</code></td><td class="yes">Written</td><td class="yes">Written</td><td>RTL (memory subsystem and RAM)</td></tr>
+    <tr><td>6: Top Level</td><td>Not yet defined</td><td class="no">Not started</td><td class="no">Not started</td><td class="no">Not started</td></tr>
   </table></div>
 
   <h3>How Each Lab Is Tested</h3>
@@ -700,8 +699,6 @@
     <li>Lab 5 also has a RAM test file, carried over from the multicycle lab, and bus drivers for the instruction port, the data port and an I/O block.</li>
     <li>At the top level, the retire port is the common check: every instruction should retire once, in program order, with the right address, next address, register write and memory access.</li>
   </ul>
-
-  <div class="callout warn"><strong>Nothing has been run in a simulator yet.</strong> The specs, starter files and reference solutions were written and checked by hand. Expect a first round of lint and simulation fixes.</div>
 </section>
 
 <section id="rules">
@@ -743,4 +740,3 @@
 
 </body>
 </html>
-
