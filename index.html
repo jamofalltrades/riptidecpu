@@ -4,21 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Riptide (Pipelined RV32u Core)</title>
-<meta name="description" content="Specification for the Riptide pipelined RV32u core: the five-stage pipeline, the interface between the five labs, the encodings, who owns each hazard, and the design decisions.">
+<meta name="description" content="Specification for the Riptide pipelined RV32u core: the five-stage pipeline, how the five labs connect, the interface, the control table, the hazard rules, traps and the design decisions.">
 <style>
   :root {
     color-scheme: dark;
     --bg: #0a1428; --side: #07101f; --fg: #e6edf7; --muted: #9db0c9; --line: #1f3355;
     --card: #101d36; --accent: #6cb0ff; --accent-bg: #14294b; --code-bg: #152543;
-    --warn: #e3b341; --warn-bg: #2b2511;
+    --warn: #e3b341; --warn-bg: #2b2511; --ok: #56d364;
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; scroll-padding-top: 24px; }
   body { margin: 0; background: var(--bg); color: var(--fg);
          font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 
-  /* Layout: sidebar on the left, content on the right */
-  .layout { display: grid; grid-template-columns: 270px minmax(0, 1fr); min-height: 100vh; }
+  .layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 100vh; }
   .sidebar { position: sticky; top: 0; height: 100vh; overflow-y: auto;
              background: var(--side); border-right: 1px solid var(--line); padding: 24px 16px; }
   .brand { display: block; font-weight: 700; font-size: 1.25rem; color: var(--fg); text-decoration: none; }
@@ -28,7 +27,7 @@
              text-decoration: none; font-size: .93rem; line-height: 1.35; }
   .navlink:hover { color: var(--fg); background: var(--card); }
   .navlink.active { color: var(--accent); background: var(--accent-bg); font-weight: 600; }
-  main { padding: 40px 40px 64px; max-width: 1000px; }
+  main { padding: 40px 40px 64px; max-width: 1040px; }
 
   h1 { margin: 0 0 8px; font-size: 2rem; line-height: 1.25; }
   .lead { color: var(--muted); max-width: 70ch; margin: 0 0 8px; }
@@ -54,11 +53,16 @@
   .card p { margin: 4px 0; color: var(--muted); font-size: .93rem; }
   .tag { display: inline-block; font-size: .75rem; padding: 1px 8px; border-radius: 99px;
          background: var(--accent-bg); color: var(--accent); margin-left: 4px; font-weight: 400; }
+  .yes { color: var(--ok); font-weight: 600; }
+  .no { color: var(--warn); font-weight: 600; }
+  .small { color: var(--muted); font-size: .88rem; }
   svg { max-width: 100%; height: auto; }
   svg .box { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
   svg .reg { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 1.2; }
   svg text { fill: var(--fg); font: 13px system-ui, sans-serif; }
   svg .sub { fill: var(--muted); font-size: 11px; }
+  svg .ttl { font-weight: 600; font-size: 14px; }
+  svg .lbl { fill: var(--accent); font-weight: 700; font-size: 12px; }
   svg .arrow { stroke: var(--muted); stroke-width: 1.5; fill: none; }
   svg .fwd { stroke: var(--accent); stroke-width: 1.5; fill: none; stroke-dasharray: 5 3; }
   svg .head { fill: var(--muted); }
@@ -70,18 +74,37 @@
   .timing .x { color: var(--muted); text-decoration: line-through; }
   footer { border-top: 1px solid var(--line); margin-top: 48px; padding-top: 20px; color: var(--muted); font-size: .9rem; }
 
-  /* Narrow screens: the sidebar becomes a scrolling bar along the top */
+  /* Top of the page: title on the left, GitHub link on the right */
+  .pagehead { display: flex; gap: 24px; align-items: flex-start; justify-content: space-between; }
+  .pagehead .titles { min-width: 0; }
+  .ghlink { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px;
+            border: 1px solid var(--line); border-radius: 8px; background: var(--card);
+            color: var(--fg); text-decoration: none; font-size: .9rem; }
+  .ghlink:hover { border-color: var(--accent); color: var(--accent); }
+  .ghlink svg { width: 18px; height: 18px; fill: currentColor; }
+
+  /* A tiny sprite in the bottom-right corner that bobs as if walking */
+  .walker { position: fixed; right: 14px; bottom: 10px; width: 34px; height: auto; z-index: 20;
+            image-rendering: pixelated; pointer-events: none; transform-origin: 50% 100%;
+            animation: walk .6s ease-in-out infinite; }
+  @keyframes walk {
+    0%, 100% { transform: translateY(0) rotate(-4deg); }
+    50%      { transform: translateY(-4px) rotate(4deg); }
+  }
+  @media (prefers-reduced-motion: reduce) { .walker { animation: none; } }
+
   @media (max-width: 860px) {
     html { scroll-padding-top: 64px; }
     .layout { display: block; }
     .sidebar { position: sticky; top: 0; z-index: 10; height: auto; padding: 8px 12px;
                border-right: 0; border-bottom: 1px solid var(--line); }
-    .brand { display: none; }
-    .brandsub { display: none; }
+    .brand, .brandsub { display: none; }
     .sidebar ul { display: flex; gap: 4px; overflow-x: auto; }
     .navlink { white-space: nowrap; }
     main { padding: 24px 16px 48px; }
     h1 { font-size: 1.6rem; }
+    .pagehead { flex-direction: column-reverse; align-items: flex-start; gap: 12px; }
+    .walker { width: 28px; right: 10px; bottom: 8px; }
   }
 </style>
 </head>
@@ -96,14 +119,20 @@
     <ul>
       <li><a class="navlink" href="#overview">Overview</a></li>
       <li><a class="navlink" href="#pipeline">The Pipeline</a></li>
+      <li><a class="navlink" href="#connect">How the Labs Connect</a></li>
       <li><a class="navlink" href="#interface">The Interface Between Labs</a></li>
       <li><a class="navlink" href="#encodings">Encodings (rv32u_pkg)</a></li>
+      <li><a class="navlink" href="#control-table">The Control Table</a></li>
       <li><a class="navlink" href="#hazards">Who Owns Each Hazard</a></li>
+      <li><a class="navlink" href="#hazard-rules">Hazard and Squash Rules</a></li>
+      <li><a class="navlink" href="#traps">Traps</a></li>
       <li><a class="navlink" href="#timing">Timing Examples</a></li>
       <li><a class="navlink" href="#memory">Memory</a></li>
       <li><a class="navlink" href="#retire">The Retire Port</a></li>
+      <li><a class="navlink" href="#reset">Reset and Start-Up</a></li>
       <li><a class="navlink" href="#changes">What Changed from the Multicycle Version</a></li>
       <li><a class="navlink" href="#decisions">Design Decisions</a></li>
+      <li><a class="navlink" href="#status">Project Status</a></li>
       <li><a class="navlink" href="#rules">Rules Every Lab Follows</a></li>
     </ul>
   </nav>
@@ -111,8 +140,16 @@
 
 <main id="top">
 
-<h1>Riptide (Pipelined RV32u Core)</h1>
-<p class="lead">Five labs build one pipelined RV32u core: 14 instructions, five stages, and separate instruction and data ports. This page covers what every lab shares: the pipeline, who owns what, the interface between labs, the encodings, where each hazard is handled, and the design decisions behind it. Each lab's own spec lists its numbered requirements.</p>
+<div class="pagehead">
+  <div class="titles">
+    <h1>Riptide (Pipelined RV32u Core)</h1>
+    <p class="lead">Five labs build one pipelined RV32u core: 14 instructions, five stages, and separate instruction and data ports. This page covers what every lab shares: the pipeline, how the labs connect, the interface, the control table, the hazard and trap rules, and the design decisions behind them. Each lab's own spec lists its numbered requirements.</p>
+  </div>
+  <a class="ghlink" href="https://github.com/jamofalltrades" target="_blank" rel="noopener">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+    GitHub
+  </a>
+</div>
 
 <section id="overview">
   <h2>Overview</h2>
@@ -138,8 +175,8 @@
 
   <svg viewBox="0 0 920 250" role="img" aria-label="Five-stage pipeline: IF, ID, EX, MEM, WB with the pipeline registers between them, the forwarding paths, the redirect path, and the lab that owns each stage">
     <defs>
-      <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="head"/></marker>
-      <marker id="ahf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="headf"/></marker>
+      <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="head"/></marker>
+      <marker id="ahf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="headf"/></marker>
     </defs>
     <rect class="box" x="10"  y="60" width="110" height="70" rx="8"/><text x="65"  y="90" text-anchor="middle">IF</text><text class="sub" x="65"  y="110" text-anchor="middle">PC, fetch</text>
     <rect class="reg" x="130" y="60" width="38"  height="70" rx="6"/><text class="sub" x="149" y="98" text-anchor="middle">IF/ID</text>
@@ -175,6 +212,124 @@
     <div class="card"><h3>MEM</h3><p>Lab 1 raises <code>dmem_valid</code>; Lab 4 supplies the address and data; Lab 5 answers. A wait stalls every stage through <code>pipe_en</code>. A misaligned address is caught here.</p></div>
     <div class="card"><h3>WB</h3><p>Lab 3 writes the register; Lab 1 asserts <code>retire</code>; Lab 2's retire port reports the instruction.</p></div>
   </div>
+</section>
+
+<section id="connect">
+  <h2>How the Labs Connect</h2>
+  <p>This is what the top-level lab will wire together. Lab 1 sits on top and talks to every other lab: it sends control signals down and receives status back. The data connections run between the labs, and the letters on the diagram match the wiring table below it.</p>
+
+  <svg viewBox="0 0 1120 480" role="img" aria-label="Integration diagram: Lab 1 above Labs 2, 3, 4 and 5 in a row, with control and status lines from Lab 1 to each lab and data links A to E between the labs">
+    <defs>
+      <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="head"/></marker>
+      <marker id="ahf2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="headf"/></marker>
+    </defs>
+
+    <!-- Lab 1 -->
+    <rect class="box" x="385" y="14" width="280" height="56" rx="8"/>
+    <text class="ttl" x="525" y="38" text-anchor="middle">Lab 1: rv32u_ctrl</text>
+    <text class="sub" x="525" y="56" text-anchor="middle">control words, hazards, traps</text>
+    <text class="sub" x="677" y="46">trap → top level</text>
+
+    <!-- control bus and drops -->
+    <path class="fwd" d="M525 70V100"/>
+    <path class="fwd" d="M120 100H930"/>
+    <path class="fwd" d="M120 100V234" marker-end="url(#ahf2)"/>
+    <path class="fwd" d="M390 100V234" marker-end="url(#ahf2)"/>
+    <path class="fwd" d="M660 100V234" marker-end="url(#ahf2)"/>
+    <path class="fwd" d="M930 100V234" marker-end="url(#ahf2)"/>
+
+    <!-- control and status labels -->
+    <text class="sub" x="130" y="120">↓ pc_we, pc_src, if_id_we</text>
+    <text class="sub" x="130" y="134">↓ pipe_en, rf_we</text>
+    <text class="sub" x="130" y="148">↓ retire, retire_trap,</text>
+    <text class="sub" x="130" y="162">↓ fetch_trap</text>
+    <text class="sub" x="130" y="176">↑ id_insn, pc_misaligned</text>
+
+    <text class="sub" x="400" y="120">↓ imm_sel, wb_src, rf_we</text>
+    <text class="sub" x="400" y="134">↓ pipe_en</text>
+
+    <text class="sub" x="670" y="120">↓ alu_op, alu_a, alu_b</text>
+    <text class="sub" x="670" y="134">↓ fwd_a, fwd_b, dmem_write</text>
+    <text class="sub" x="670" y="148">↓ pipe_en</text>
+    <text class="sub" x="670" y="162">↑ alu_eq, alu_lt,</text>
+    <text class="sub" x="670" y="176">↑ addr_misaligned</text>
+
+    <text class="sub" x="940" y="120">↓ imem_valid, dmem_valid</text>
+    <text class="sub" x="940" y="134">↑ imem_ready, dmem_ready</text>
+
+    <!-- labs -->
+    <rect class="box" x="30"  y="236" width="180" height="90" rx="8"/>
+    <text class="ttl" x="120" y="260" text-anchor="middle">Lab 2</text>
+    <text class="sub" x="120" y="278" text-anchor="middle">rv32u_fetch</text>
+    <text class="sub" x="120" y="294" text-anchor="middle">PC, IF/ID, retire port</text>
+    <text class="sub" x="120" y="310" text-anchor="middle">rvfi_* → testbench</text>
+
+    <rect class="box" x="300" y="236" width="180" height="90" rx="8"/>
+    <text class="ttl" x="390" y="260" text-anchor="middle">Lab 3</text>
+    <text class="sub" x="390" y="278" text-anchor="middle">rv32u_regs</text>
+    <text class="sub" x="390" y="294" text-anchor="middle">registers, operands, rd</text>
+
+    <rect class="box" x="570" y="236" width="180" height="90" rx="8"/>
+    <text class="ttl" x="660" y="260" text-anchor="middle">Lab 4</text>
+    <text class="sub" x="660" y="278" text-anchor="middle">rv32u_execute</text>
+    <text class="sub" x="660" y="294" text-anchor="middle">ALU, forwarding, data regs</text>
+
+    <rect class="box" x="840" y="236" width="180" height="90" rx="8"/>
+    <text class="ttl" x="930" y="260" text-anchor="middle">Lab 5</text>
+    <text class="sub" x="930" y="278" text-anchor="middle">rv32u_mem_ss</text>
+    <text class="sub" x="930" y="294" text-anchor="middle">RAM, ports, arbitration</text>
+    <text class="sub" x="930" y="310" text-anchor="middle">io_* · ld_*</text>
+
+    <!-- adjacent data links A, B, C -->
+    <path class="arrow" d="M214 291H296" marker-start="url(#ah2)" marker-end="url(#ah2)"/>
+    <circle class="reg" cx="255" cy="270" r="10"/><text class="lbl" x="255" y="274" text-anchor="middle">A</text>
+    <path class="arrow" d="M484 291H566" marker-start="url(#ah2)" marker-end="url(#ah2)"/>
+    <circle class="reg" cx="525" cy="270" r="10"/><text class="lbl" x="525" y="274" text-anchor="middle">B</text>
+    <path class="arrow" d="M754 291H836" marker-start="url(#ah2)" marker-end="url(#ah2)"/>
+    <circle class="reg" cx="795" cy="270" r="10"/><text class="lbl" x="795" y="274" text-anchor="middle">C</text>
+
+    <!-- longer data links D (Lab 2 to Lab 4) and E (Lab 2 to Lab 5) -->
+    <path class="arrow" d="M160 326V372H640V326" marker-start="url(#ah2)" marker-end="url(#ah2)"/>
+    <circle class="reg" cx="400" cy="372" r="10"/><text class="lbl" x="400" y="376" text-anchor="middle">D</text>
+    <path class="arrow" d="M90 326V414H900V326" marker-start="url(#ah2)" marker-end="url(#ah2)"/>
+    <circle class="reg" cx="500" cy="414" r="10"/><text class="lbl" x="500" y="418" text-anchor="middle">E</text>
+
+    <!-- legend -->
+    <text class="sub" x="30" y="458">Dashed lines: control and status through Lab 1 (↓ from Lab 1, ↑ to Lab 1). Solid lines: data between labs. Letters match the wiring table.</text>
+  </svg>
+
+  <h3>Wiring, Link by Link</h3>
+  <div class="tablewrap"><table>
+    <tr><th>Link</th><th>Direction</th><th>Signals</th></tr>
+    <tr><td rowspan="2">Lab 1 and Lab 2</td><td>Lab 1 → Lab 2</td><td><code>pc_we</code>, <code>pc_src</code>, <code>if_id_we</code>, <code>pipe_en</code>, <code>retire</code>, <code>retire_trap</code>, <code>fetch_trap</code>, <code>rf_we</code></td></tr>
+    <tr><td>Lab 2 → Lab 1</td><td><code>id_insn</code>, <code>pc_misaligned</code></td></tr>
+    <tr><td>Lab 1 and Lab 3</td><td>Lab 1 → Lab 3</td><td><code>imm_sel</code>, <code>wb_src</code>, <code>rf_we</code>, <code>pipe_en</code> (Lab 3 sends nothing back to Lab 1)</td></tr>
+    <tr><td rowspan="2">Lab 1 and Lab 4</td><td>Lab 1 → Lab 4</td><td><code>alu_op</code>, <code>alu_a</code>, <code>alu_b</code>, <code>fwd_a</code>, <code>fwd_b</code>, <code>dmem_write</code>, <code>pipe_en</code></td></tr>
+    <tr><td>Lab 4 → Lab 1</td><td><code>alu_eq</code>, <code>alu_lt</code>, <code>addr_misaligned</code></td></tr>
+    <tr><td rowspan="2">Lab 1 and Lab 5</td><td>Lab 1 → Lab 5</td><td><code>imem_valid</code>, <code>dmem_valid</code></td></tr>
+    <tr><td>Lab 5 → Lab 1</td><td><code>imem_ready</code>, <code>dmem_ready</code></td></tr>
+    <tr><td>Lab 1 and the top level</td><td>Lab 1 → top</td><td><code>trap</code></td></tr>
+    <tr><td rowspan="2"><strong>A</strong>: Lab 2 and Lab 3</td><td>Lab 2 → Lab 3</td><td><code>id_insn</code>, <code>wb_pc4</code></td></tr>
+    <tr><td>Lab 3 → Lab 2</td><td><code>rf_wdata</code></td></tr>
+    <tr><td rowspan="2"><strong>B</strong>: Lab 3 and Lab 4</td><td>Lab 3 → Lab 4</td><td><code>a</code>, <code>b</code>, <code>imm</code>, <code>rf_wdata</code></td></tr>
+    <tr><td>Lab 4 → Lab 3</td><td><code>wb_aluout</code>, <code>wb_mdr</code></td></tr>
+    <tr><td rowspan="2"><strong>C</strong>: Lab 4 and Lab 5</td><td>Lab 4 → Lab 5</td><td><code>dmem_addr</code>, <code>dmem_wdata</code>, <code>dmem_wstrb</code></td></tr>
+    <tr><td>Lab 5 → Lab 4</td><td><code>dmem_rdata</code></td></tr>
+    <tr><td rowspan="2"><strong>D</strong>: Lab 2 and Lab 4</td><td>Lab 2 → Lab 4</td><td><code>ex_pc</code></td></tr>
+    <tr><td>Lab 4 → Lab 2</td><td><code>alu_y</code>, <code>ex_target</code>, <code>wb_aluout</code>, <code>wb_b</code>, <code>wb_mdr</code></td></tr>
+    <tr><td rowspan="2"><strong>E</strong>: Lab 2 and Lab 5</td><td>Lab 2 → Lab 5</td><td><code>pc</code>, which Lab 5 receives as <code>imem_addr</code></td></tr>
+    <tr><td>Lab 5 → Lab 2</td><td><code>imem_rdata</code></td></tr>
+  </table></div>
+
+  <h3>Connections Outside the Core</h3>
+  <div class="tablewrap"><table>
+    <tr><th>Port</th><th>Where</th><th>Purpose</th></tr>
+    <tr><td><code>clk</code>, <code>rst_n</code></td><td>Every lab</td><td>Clock and synchronous, active-low reset. (Lab 4 has an <code>rst_n</code> port but does not use it.)</td></tr>
+    <tr><td><code>io_valid</code>, <code>io_addr</code>, <code>io_wdata</code>, <code>io_wstrb</code>, <code>io_ready</code>, <code>io_rdata</code></td><td>Lab 5 and the I/O block</td><td>Data accesses to <code>0x8000_0000</code> and above are forwarded to the I/O block.</td></tr>
+    <tr><td><code>ld_we</code>, <code>ld_addr</code>, <code>ld_wdata</code></td><td>Loader to Lab 5</td><td>Writes the program into the RAM, one word per cycle, while the core is held in reset.</td></tr>
+    <tr><td><code>rvfi_*</code></td><td>Lab 2 to the testbench</td><td>The retire port, for verification only.</td></tr>
+    <tr><td><code>trap</code></td><td>Lab 1 to the top level</td><td>The core has trapped and stopped.</td></tr>
+  </table></div>
 </section>
 
 <section id="interface">
@@ -243,9 +398,45 @@
   <div class="callout warn"><strong>Keep the copies identical.</strong> If one lab's package differs, its ports will compile and still disagree on values. Check that <code>A_ZERO</code>, <code>WB_PC4</code> and <code>FWD_*</code> are present in every copy.</div>
 </section>
 
+<section id="control-table">
+  <h2>The Control Table</h2>
+  <p>This is the control word that Lab 1 decodes in ID for each instruction and carries down the pipeline. Reviewers check their modules against it at integration. An asterisk (<code>*</code>) marks an <strong>idle value</strong>: the value the output takes when nothing needs it. Every output idles at 0 (<code>IMM_I</code>, <code>PC_PLUS4</code>, <code>ALU_ADD</code>, <code>A_REG</code>, <code>B_REG</code>, <code>FWD_NONE</code>, <code>WB_ALU</code>), except <code>pipe_en</code>, which idles at 1.</p>
+
+  <div class="tablewrap"><table>
+    <tr><th>Instruction</th><th><code>imm_sel</code></th><th><code>alu_a</code></th><th><code>alu_b</code></th><th><code>alu_op</code></th><th><code>wb_src</code></th><th>Flags</th><th>Reads</th><th>Notes</th></tr>
+    <tr><td><code>ADD</code></td><td><code>IMM_I</code>*</td><td><code>A_REG</code></td><td><code>B_REG</code></td><td><code>ALU_ADD</code></td><td><code>WB_ALU</code></td><td>reg_write</td><td>rs1, rs2</td><td></td></tr>
+    <tr><td><code>SUB</code></td><td><code>IMM_I</code>*</td><td><code>A_REG</code></td><td><code>B_REG</code></td><td><code>ALU_SUB</code></td><td><code>WB_ALU</code></td><td>reg_write</td><td>rs1, rs2</td><td></td></tr>
+    <tr><td><code>AND</code></td><td><code>IMM_I</code>*</td><td><code>A_REG</code></td><td><code>B_REG</code></td><td><code>ALU_AND</code></td><td><code>WB_ALU</code></td><td>reg_write</td><td>rs1, rs2</td><td></td></tr>
+    <tr><td><code>OR</code></td><td><code>IMM_I</code>*</td><td><code>A_REG</code></td><td><code>B_REG</code></td><td><code>ALU_OR</code></td><td><code>WB_ALU</code></td><td>reg_write</td><td>rs1, rs2</td><td></td></tr>
+    <tr><td><code>SLT</code></td><td><code>IMM_I</code>*</td><td><code>A_REG</code></td><td><code>B_REG</code></td><td><code>ALU_SLT</code></td><td><code>WB_ALU</code></td><td>reg_write</td><td>rs1, rs2</td><td>Signed compare</td></tr>
+    <tr><td><code>ADDI</code></td><td><code>IMM_I</code></td><td><code>A_REG</code></td><td><code>B_IMM</code></td><td><code>ALU_ADD</code></td><td><code>WB_ALU</code></td><td>reg_write</td><td>rs1</td><td></td></tr>
+    <tr><td><code>LW</code></td><td><code>IMM_I</code></td><td><code>A_REG</code></td><td><code>B_IMM</code></td><td><code>ALU_ADD</code></td><td><code>WB_MEM</code></td><td>reg_write, is_load</td><td>rs1</td><td>Data port read in MEM; one-cycle stall if the next instruction uses <code>rd</code></td></tr>
+    <tr><td><code>SW</code></td><td><code>IMM_S</code></td><td><code>A_REG</code></td><td><code>B_IMM</code></td><td><code>ALU_ADD</code></td><td><code>WB_ALU</code>*</td><td>is_store</td><td>rs1, rs2</td><td>Data port write in MEM; <code>dmem_wstrb</code> is <code>1111</code>; the forwarded <code>rs2</code> is the store data</td></tr>
+    <tr><td><code>BEQ</code></td><td><code>IMM_B</code></td><td><code>A_REG</code></td><td><code>B_REG</code></td><td><code>ALU_SUB</code></td><td><code>WB_ALU</code>*</td><td>is_branch</td><td>rs1, rs2</td><td>Taken when <code>alu_eq</code>; redirects with <code>PC_TARGET</code></td></tr>
+    <tr><td><code>BLT</code></td><td><code>IMM_B</code></td><td><code>A_REG</code></td><td><code>B_REG</code></td><td><code>ALU_SUB</code></td><td><code>WB_ALU</code>*</td><td>is_branch, is_blt</td><td>rs1, rs2</td><td>Taken when <code>alu_lt</code> (signed); redirects with <code>PC_TARGET</code></td></tr>
+    <tr><td><code>JAL</code></td><td><code>IMM_J</code></td><td><code>A_REG</code>*</td><td><code>B_REG</code>*</td><td><code>ALU_ADD</code>*</td><td><code>WB_PC4</code></td><td>reg_write, is_jal</td><td>none</td><td>Always redirects with <code>PC_TARGET</code>; the ALU is idle; writes <code>wb_pc4</code></td></tr>
+    <tr><td><code>JALR</code></td><td><code>IMM_I</code></td><td><code>A_REG</code></td><td><code>B_IMM</code></td><td><code>ALU_ADD</code></td><td><code>WB_PC4</code></td><td>reg_write, is_jalr</td><td>rs1</td><td>Always redirects with <code>PC_JALR</code> (ALU result, bit 0 cleared); writes <code>wb_pc4</code></td></tr>
+    <tr><td><code>LUI</code></td><td><code>IMM_U</code></td><td><code>A_ZERO</code></td><td><code>B_IMM</code></td><td><code>ALU_ADD</code></td><td><code>WB_ALU</code></td><td>reg_write</td><td>none</td><td>0 + immediate</td></tr>
+    <tr><td><code>AUIPC</code></td><td><code>IMM_U</code></td><td><code>A_PC</code></td><td><code>B_IMM</code></td><td><code>ALU_ADD</code></td><td><code>WB_ALU</code></td><td>reg_write</td><td>none</td><td>PC of the instruction + immediate</td></tr>
+  </table></div>
+  <p class="small">"Reads" is whether the instruction uses <code>rs1</code> and <code>rs2</code>; forwarding and the load-use stall only look at the registers an instruction actually uses. An illegal instruction or a fetch marker has no control word of its own: it becomes a trap-tagged no-op (see <a href="#traps">Traps</a>).</p>
+
+  <h3>Which Stage Drives Which Output</h3>
+  <div class="tablewrap"><table>
+    <tr><th>Stage</th><th>Outputs from Lab 1</th></tr>
+    <tr><td>IF</td><td><code>imem_valid</code>, <code>pc_we</code>, <code>pc_src</code>, <code>if_id_we</code></td></tr>
+    <tr><td>ID</td><td><code>imm_sel</code></td></tr>
+    <tr><td>EX</td><td><code>alu_op</code>, <code>alu_a</code>, <code>alu_b</code>, <code>fwd_a</code>, <code>fwd_b</code>; a redirect also drives <code>pc_we</code> and <code>pc_src</code></td></tr>
+    <tr><td>MEM</td><td><code>dmem_valid</code>, <code>dmem_write</code></td></tr>
+    <tr><td>WB</td><td><code>rf_we</code>, <code>wb_src</code>, <code>retire</code>, <code>retire_trap</code>, <code>fetch_trap</code></td></tr>
+    <tr><td>All stages</td><td><code>pipe_en</code>; and <code>trap</code> once a trap has retired</td></tr>
+  </table></div>
+  <p class="small">A stage that holds a bubble drives the idle value on every output that belongs to that stage.</p>
+</section>
+
 <section id="hazards">
   <h2>Who Owns Each Hazard</h2>
-  <p>The decisions are all in Lab 1. The muxes and registers that carry them out are spread across the other labs.</p>
+  <p>The decisions are all in Lab 1. The muxes and registers that carry them out are spread across the other labs. The exact conditions are in <a href="#hazard-rules">Hazard and Squash Rules</a>.</p>
 
   <div class="tablewrap"><table>
     <tr><th>Hazard</th><th>Decided In</th><th>Carried Out In</th><th>How</th></tr>
@@ -259,6 +450,91 @@
     <tr><td>One RAM, two ports</td><td>Lab 5</td><td>Lab 5</td><td>The data port wins when both want the RAM.</td></tr>
     <tr><td>Fetch address changes during its wait</td><td>Lab 5</td><td>Lab 5</td><td>A stale fetch is never returned: <code>imem_ready</code> only goes high if the address is unchanged since the access started.</td></tr>
   </table></div>
+</section>
+
+<section id="hazard-rules">
+  <h2>Hazard and Squash Rules</h2>
+  <p>These are the exact conditions Lab 1 uses. Each stage has a <code>valid</code> bit, so a bubble is a stage whose <code>valid</code> is 0. Everything here is evaluated in the same cycle as the inputs it depends on, and the registers load on the edge that ends the cycle.</p>
+
+  <h3>Trap Flags per Stage</h3>
+  <div class="tablewrap"><table>
+    <tr><th>Name</th><th>Condition</th></tr>
+    <tr><td><code>T_id</code></td><td><code>id_valid &amp;&amp; (id_is_marker || !legal)</code></td></tr>
+    <tr><td><code>T_ex</code></td><td><code>ex_valid &amp;&amp; ex_trap</code></td></tr>
+    <tr><td><code>T_mem</code></td><td><code>mem_valid &amp;&amp; (mem_trap || ((mem_is_load || mem_is_store) &amp;&amp; addr_misaligned))</code></td></tr>
+    <tr><td><code>T_wb</code></td><td><code>wb_valid &amp;&amp; wb_trap</code></td></tr>
+    <tr><td><code>halt_fetch</code></td><td><code>T_id || T_ex || T_mem || T_wb</code></td></tr>
+  </table></div>
+
+  <h3>Conditions</h3>
+  <div class="tablewrap"><table>
+    <tr><th>Name</th><th>Condition</th><th>Effect</th></tr>
+    <tr><td><code>dmem_req</code></td><td><code>mem_valid &amp;&amp; (mem_is_load || mem_is_store) &amp;&amp; !mem_trap &amp;&amp; !addr_misaligned</code></td><td>Drives <code>dmem_valid</code>; <code>dmem_write</code> is <code>dmem_req &amp;&amp; mem_is_store</code>.</td></tr>
+    <tr><td><code>pipe_en</code></td><td><code>!(dmem_req &amp;&amp; !dmem_ready)</code></td><td>When 0, every control register holds and WB's register write and retire are suppressed.</td></tr>
+    <tr><td><code>taken</code></td><td><code>ex_is_blt ? alu_lt : alu_eq</code></td><td>Branch outcome (<code>alu_lt</code> is signed).</td></tr>
+    <tr><td><code>R_ex</code> (redirect)</td><td><code>ex_valid &amp;&amp; !ex_trap &amp;&amp; pipe_en &amp;&amp; !T_mem &amp;&amp; !T_wb &amp;&amp; (ex_is_jal || ex_is_jalr || (ex_is_branch &amp;&amp; taken))</code></td><td>Writes the PC and squashes the two younger instructions.</td></tr>
+    <tr><td><code>load_use</code></td><td><code>ex_valid &amp;&amp; ex_is_load &amp;&amp; ex_rd != 0 &amp;&amp; id_is_legal_real &amp;&amp; ((id_uses_rs1 &amp;&amp; id_rs1 == ex_rd) || (id_uses_rs2 &amp;&amp; id_rs2 == ex_rd))</code></td><td>Holds the PC and IF/ID for one cycle and puts a bubble into EX.</td></tr>
+    <tr><td><code>imem_valid</code></td><td><code>!pc_misaligned &amp;&amp; !halt_fetch</code></td><td>Requests the instruction at the PC.</td></tr>
+    <tr><td><code>fetch_done</code></td><td><code>imem_valid &amp;&amp; imem_ready</code></td><td>An instruction enters ID, unless it is squashed or held.</td></tr>
+    <tr><td><code>fetch_marker</code></td><td><code>pc_misaligned &amp;&amp; !halt_fetch</code></td><td>A misaligned-fetch marker enters ID; no request is made.</td></tr>
+    <tr><td><code>retire</code></td><td><code>wb_valid &amp;&amp; pipe_en &amp;&amp; !trapped</code></td><td>Exactly one cycle per instruction, including a trapping one.</td></tr>
+  </table></div>
+  <p class="small"><code>id_is_legal_real</code> means the instruction in ID is a real instruction (not a marker) and is one of the 14. While <code>trapped</code> is set, every output idles except <code>trap</code>, which is 1.</p>
+
+  <h3>Forwarding</h3>
+  <p><code>fwd_a</code> picks the source of the <code>rs1</code> value of the instruction in EX. <code>fwd_b</code> is the same with <code>rs2</code> and <code>ex_uses_rs2</code>; it also selects the store data of a <code>SW</code>.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Priority</th><th>Result</th><th>Condition</th></tr>
+    <tr><td>1</td><td><code>FWD_MEM</code></td><td><code>ex_valid &amp;&amp; ex_uses_rs1 &amp;&amp; ex_rs1 != 0 &amp;&amp; mem_valid &amp;&amp; mem_reg_write &amp;&amp; !T_mem &amp;&amp; mem_rd == ex_rs1</code></td></tr>
+    <tr><td>2</td><td><code>FWD_WB</code></td><td><code>ex_valid &amp;&amp; ex_uses_rs1 &amp;&amp; ex_rs1 != 0 &amp;&amp; wb_valid &amp;&amp; wb_reg_write &amp;&amp; !wb_trap &amp;&amp; wb_rd == ex_rs1</code></td></tr>
+    <tr><td>3</td><td><code>FWD_NONE</code></td><td>Otherwise: the ID/EX register is used.</td></tr>
+  </table></div>
+  <ul>
+    <li><code>x0</code> is never forwarded, and neither is a stage that writes no register (a bubble, a store, a branch or a trap-tagged instruction).</li>
+    <li>A load or store in MEM that is about to trap (<code>T_mem</code>) is not a source either.</li>
+    <li>When both stages match, <code>FWD_MEM</code> wins because it is the more recent instruction.</li>
+    <li>There is no forwarding into ID: the register file's write-through covers an instruction three places behind its producer.</li>
+  </ul>
+
+  <h3>Outputs Derived from These Conditions</h3>
+  <div class="tablewrap"><table>
+    <tr><th>Output</th><th>Value</th></tr>
+    <tr><td><code>pc_we</code></td><td><code>pipe_en &amp;&amp; (R_ex || (!load_use &amp;&amp; fetch_done))</code></td></tr>
+    <tr><td><code>pc_src</code></td><td><code>R_ex ? (ex_is_jalr ? PC_JALR : PC_TARGET) : PC_PLUS4</code></td></tr>
+    <tr><td><code>if_id_we</code></td><td><code>pipe_en &amp;&amp; !load_use &amp;&amp; !R_ex &amp;&amp; (fetch_done || fetch_marker)</code></td></tr>
+    <tr><td><code>rf_we</code></td><td><code>retire &amp;&amp; wb_reg_write &amp;&amp; !wb_trap</code> (a write to <code>x0</code> is Lab 3's to ignore)</td></tr>
+    <tr><td><code>retire_trap</code></td><td><code>retire &amp;&amp; wb_trap</code></td></tr>
+    <tr><td><code>fetch_trap</code></td><td><code>retire &amp;&amp; wb_trap &amp;&amp; wb_is_marker</code></td></tr>
+    <tr><td><code>trapped</code></td><td>Set on the edge that ends a <code>retire_trap</code> cycle; cleared only by reset.</td></tr>
+  </table></div>
+
+  <h3>What Each Pipeline Register Loads</h3>
+  <p>All of these load only on an edge where <code>pipe_en</code> is 1. A trap-tagged instruction is never squashed by its own trap.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Register</th><th>Loads</th><th>Bubble When</th></tr>
+    <tr><td>IF/ID (from fetch)</td><td>A new entry if <code>fetch_done</code> or <code>fetch_marker</code>; holds its value on <code>load_use</code></td><td><code>R_ex || T_id || T_ex || T_mem || T_wb</code>, or no fetch completed</td></tr>
+    <tr><td>ID/EX (from ID)</td><td>The decoded control word; an illegal instruction or marker becomes a trap-tagged no-op</td><td><code>R_ex || T_ex || T_mem || T_wb || load_use</code>, or nothing valid in ID</td></tr>
+    <tr><td>EX/MEM (from EX)</td><td>The ID/EX control word</td><td><code>T_mem || T_wb</code></td></tr>
+    <tr><td>MEM/WB (from MEM)</td><td>The EX/MEM control word; a misaligned load or store becomes trap-tagged</td><td>Never</td></tr>
+  </table></div>
+</section>
+
+<section id="traps">
+  <h2>Traps</h2>
+  <p>There are three traps. Each one is found in a different stage, but all of them are precise: older instructions retire normally, the trapping instruction retires once, and nothing younger changes any state. After a trap retires the core stops.</p>
+
+  <div class="tablewrap"><table>
+    <tr><th>Trap</th><th>Found In</th><th>How It Travels</th><th>Retire Port</th></tr>
+    <tr><td>Illegal instruction</td><td>ID (<code>T_id</code>)</td><td>Becomes a trap-tagged no-op in EX: it writes no register, makes no request and cannot redirect.</td><td><code>retire_trap</code>; <code>fetch_trap</code> is 0. The instruction word is reported. <code>rvfi_pc_next</code> equals <code>rvfi_pc</code>.</td></tr>
+    <tr><td>Misaligned fetch</td><td>IF (<code>pc_misaligned</code>)</td><td>No request is made. A marker enters ID in the next cycle, carrying the misaligned PC, and then travels as a trap-tagged no-op.</td><td><code>retire_trap</code> and <code>fetch_trap</code>. The misaligned PC is reported, with an instruction of 0.</td></tr>
+    <tr><td>Misaligned load or store</td><td>MEM (<code>addr_misaligned</code>)</td><td>No data request is made (<code>dmem_valid</code> stays 0). The instruction becomes trap-tagged as it moves to WB.</td><td><code>retire_trap</code>; <code>fetch_trap</code> is 0. The memory fields are all 0.</td></tr>
+  </table></div>
+
+  <ul>
+    <li><strong>Fetch halts</strong> as soon as any stage holds a trap, so a younger instruction never enters behind it.</li>
+    <li><strong>The oldest trap wins.</strong> A trap in a younger stage is squashed by an older trap, and a trap-tagged instruction on a wrong path is squashed by the older redirect and never traps.</li>
+    <li><strong>After the retire cycle</strong> of the trapping instruction, <code>trap</code> goes high, every other output idles, and the core stays stopped until reset.</li>
+  </ul>
 </section>
 
 <section id="timing">
@@ -335,6 +611,19 @@
   </table></div>
 </section>
 
+<section id="reset">
+  <h2>Reset and Start-Up</h2>
+  <ul>
+    <li><strong>Reset is synchronous and active low</strong> (<code>rst_n</code>) in every lab.</li>
+    <li><strong>Lab 1</strong> clears every stage's <code>valid</code> bit and <code>trapped</code>, so the pipeline starts empty.</li>
+    <li><strong>Lab 2</strong> sets the PC to <code>RESET_PC</code> (<code>0x0000_0000</code>). Its other registers are not reset.</li>
+    <li><strong>Labs 3 and 4</strong> reset nothing: the register file, the operand registers, the <code>rd</code> pipeline and the EX/MEM and MEM/WB data all start with unspecified values.</li>
+    <li><strong>Lab 5</strong> clears its busy state, so the first request after reset gets its wait state like any other. It does not clear the RAM.</li>
+    <li><strong>Loading a program:</strong> while <code>rst_n</code> is low, the loader writes one RAM word per cycle through <code>ld_we</code>, <code>ld_addr</code> and <code>ld_wdata</code>. Release reset, and Lab 1 starts fetching from <code>0x0000_0000</code>.</li>
+  </ul>
+  <div class="callout warn"><strong>Write a register before you read it.</strong> Because nothing in the data path is reset, a program must write every register it uses, and a testbench should not read a register or a pipeline register before it has been written. In simulation those values appear as X until then.</div>
+</section>
+
 <section id="changes">
   <h2>What Changed from the Multicycle Version</h2>
   <p>The instruction set, the <code>imm_sel</code> and <code>alu_op</code> encodings, the retire port, the loader, the I/O forwarding and the wait-state idea all carry over. The interface does not stay the same: a pipeline needs more signals, and several multicycle ones have gone.</p>
@@ -386,9 +675,33 @@
     <li><strong>Half-speed fetch.</strong> Every RAM access has one wait state, so straight-line code runs at about one instruction every two cycles. Hiding it means starting the RAM read for the <em>next</em> PC, which touches Labs 1, 2 and 5.</li>
     <li><strong>Long <code>pipe_en</code> path.</strong> The path from <code>dmem_ready</code> through <code>pipe_en</code> to every enable is the likeliest timing problem. Registering <code>pipe_en</code> would shorten it but would change the stall behavior.</li>
     <li><strong>No branch prediction, interrupts or CSRs.</strong> Illegal instructions and misaligned accesses trap and stop the core.</li>
-    <li><strong>Not yet simulated.</strong> The specs, stubs, reference solutions and testbenches are written, but none has been run in a simulator. Expect a first round of lint and simulation fixes.</li>
+    <li><strong>Not yet simulated.</strong> See <a href="#status">Project Status</a>.</li>
     <li><strong>Top level still to do.</strong> The sixth lab, which connects the five modules and runs a program through the whole core, is not written yet.</li>
   </ul>
+</section>
+
+<section id="status">
+  <h2>Project Status</h2>
+
+  <div class="tablewrap"><table>
+    <tr><th>Lab</th><th>Requirement IDs</th><th>Spec and README</th><th>Starter Files and Tests</th><th>Reference Solution</th><th>Simulated</th></tr>
+    <tr><td>1: Control Unit</td><td><code>RV32U-CTRL-001</code> to <code>082</code></td><td class="yes">Written</td><td class="yes">Written</td><td>RTL and complete tests</td><td class="no">No</td></tr>
+    <tr><td>2: Fetch and Retire</td><td><code>RV32U-FETCH-001</code> to <code>018</code></td><td class="yes">Written</td><td class="yes">Written</td><td>RTL</td><td class="no">No</td></tr>
+    <tr><td>3: Register File and Operands</td><td><code>RV32U-REGS-001</code> to <code>031</code></td><td class="yes">Written</td><td class="yes">Written</td><td>RTL</td><td class="no">No</td></tr>
+    <tr><td>4: Execute and Load/Store</td><td><code>RV32U-EXEC-001</code> to <code>032</code></td><td class="yes">Written</td><td class="yes">Written</td><td>RTL</td><td class="no">No</td></tr>
+    <tr><td>5: Memory Subsystem</td><td><code>RV32U-MEM-001</code> to <code>070</code></td><td class="yes">Written</td><td class="yes">Written</td><td>RTL (memory subsystem and RAM)</td><td class="no">No</td></tr>
+    <tr><td>6: Top Level</td><td>Not yet defined</td><td class="no">Not started</td><td class="no">Not started</td><td class="no">Not started</td><td class="no">No</td></tr>
+  </table></div>
+
+  <h3>How Each Lab Is Tested</h3>
+  <ul>
+    <li>Every lab has a cocotb test file with worked examples and one stub per requirement group. A lab is done when every requirement ID is covered by a test that passes.</li>
+    <li>Lab 1's tests play the part of Labs 2, 4 and 5 around the control unit, so a test is a short program, and they check the retire cycle of each instruction.</li>
+    <li>Lab 5 also has a RAM test file, carried over from the multicycle lab, and bus drivers for the instruction port, the data port and an I/O block.</li>
+    <li>At the top level, the retire port is the common check: every instruction should retire once, in program order, with the right address, next address, register write and memory access.</li>
+  </ul>
+
+  <div class="callout warn"><strong>Nothing has been run in a simulator yet.</strong> The specs, starter files and reference solutions were written and checked by hand. Expect a first round of lint and simulation fixes.</div>
 </section>
 
 <section id="rules">
@@ -406,6 +719,8 @@
 
 </main>
 </div>
+
+<img class="walker" src="logo.png" alt="" aria-hidden="true" onerror="this.style.display='none'">
 
 <script>
   // Highlight the sidebar link for the section currently on screen.
@@ -427,6 +742,5 @@
 </script>
 
 </body>
-</html>
 </html>
 
