@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riptide: Pipelined RV32U Core</title>
+<meta name="description" content="Specification for the Riptide pipelined RV32U core: the five-stage pipeline, the interface between the five labs, the encodings, who owns each hazard, and the design decisions.">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1b1f24; --muted: #5b6573; --line: #d8dee6;
+    --card: #f5f7fa; --accent: #1f6feb; --accent-bg: #e8f0fe; --code-bg: #eef1f5;
+    --ok: #1a7f37; --warn: #9a6700; --warn-bg: #fff8e1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1318; --fg: #e6e9ee; --muted: #9aa5b4; --line: #2a323d;
+      --card: #171c23; --accent: #6aa5ff; --accent-bg: #172337; --code-bg: #1d242d;
+      --ok: #56d364; --warn: #e3b341; --warn-bg: #2a2410;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 40px 16px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 16px; }
+  header .wrap { padding: 0; }
+  h1 { margin: 0 0 8px; font-size: 1.9rem; line-height: 1.25; }
+  header p { margin: 0; color: var(--muted); max-width: 70ch; }
+  nav { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
+  nav .wrap { display: flex; gap: 4px; overflow-x: auto; padding-top: 8px; padding-bottom: 8px; }
+  nav a { color: var(--muted); text-decoration: none; padding: 4px 10px; border-radius: 6px;
+          white-space: nowrap; font-size: .9rem; }
+  nav a:hover { color: var(--fg); background: var(--card); }
+  main { padding-bottom: 64px; }
+  section { margin-top: 44px; }
+  h2 { font-size: 1.45rem; margin: 0 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 1.1rem; margin: 24px 0 8px; }
+  p { margin: 10px 0; }
+  a { color: var(--accent); }
+  code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px;
+         font: .88em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .tablewrap { overflow-x: auto; margin: 12px 0; border: 1px solid var(--line); border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--card); font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td.num, th.num { text-align: center; }
+  .callout { border-left: 4px solid var(--accent); background: var(--accent-bg);
+             padding: 10px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+  .callout.warn { border-left-color: var(--warn); background: var(--warn-bg); }
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin: 12px 0; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; background: var(--card); }
+  .card h3 { margin: 0 0 4px; }
+  .card p { margin: 4px 0; color: var(--muted); font-size: .93rem; }
+  .tag { display: inline-block; font-size: .75rem; padding: 1px 8px; border-radius: 99px;
+         background: var(--accent-bg); color: var(--accent); margin-left: 4px; font-weight: 400; }
+  svg { max-width: 100%; height: auto; }
+  svg .box { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+  svg .reg { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 1.2; }
+  svg text { fill: var(--fg); font: 13px system-ui, sans-serif; }
+  svg .sub { fill: var(--muted); font-size: 11px; }
+  svg .arrow { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+  svg .fwd { stroke: var(--accent); stroke-width: 1.5; fill: none; stroke-dasharray: 5 3; }
+  svg .head { fill: var(--muted); }
+  svg .headf { fill: var(--accent); }
+  .timing td, .timing th { text-align: center; padding: 6px 8px; font-size: .85rem; }
+  .timing td:first-child, .timing th:first-child { text-align: left; white-space: nowrap; }
+  .timing .s { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+  .timing .b { color: var(--warn); font-weight: 600; }
+  .timing .x { color: var(--muted); text-decoration: line-through; }
+  footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>Riptide: the pipelined RV32U core</h1>
+    <p>Five labs build one pipelined RV32u core: 14 instructions, five stages, separate instruction and data ports. This page is the part every lab shares: the pipeline, who owns what, the interface between labs, the encodings, where each hazard is handled, and the design decisions behind it. Each lab's own spec lists its numbered requirements.</p>
+  </div>
+</header>
+
+<nav>
+  <div class="wrap">
+    <a href="#overview">Overview</a>
+    <a href="#pipeline">Pipeline</a>
+    <a href="#interface">Interface</a>
+    <a href="#encodings">Encodings</a>
+    <a href="#hazards">Hazards</a>
+    <a href="#timing">Timing</a>
+    <a href="#memory">Memory</a>
+    <a href="#retire">Retire port</a>
+    <a href="#changes">What changed</a>
+    <a href="#decisions">Design decisions</a>
+    <a href="#rules">Rules</a>
+  </div>
+</nav>
+
+<main class="wrap">
+
+<section id="overview">
+  <h2>Overview</h2>
+  <p>RV32U is a small RV32 core: <code>ADD</code> <code>SUB</code> <code>AND</code>
